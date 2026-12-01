@@ -439,6 +439,68 @@ class TestAllocateLayersProportionally:
         assert result == [1, 1, 1]
         assert sum(result) == 3
 
+    def test_remainder_respects_max_layers_ceiling(self):
+        # Issue #2624: 60-layer 208.5 GB model on 44/51/118.5 GB nodes.
+        # Pure largest-remainder would give node 0 a 13th layer (45.18 GB > 44 GB);
+        # the ceiling keeps it at 12 and the remainder moves to node 2.
+        result = allocate_layers_proportionally(
+            total_layers=60,
+            memory_fractions=[44.0 / 213.5, 51.0 / 213.5, 118.5 / 213.5],
+            max_layers=[12, 14, 34],
+        )
+        assert result == [12, 14, 34]
+        assert sum(result) == 60
+
+    def test_remainder_skips_capped_node(self):
+        # Node 0's floor is already at its ceiling; the remainder must go to the
+        # next-largest fractional remainder instead of stacking on the capped node.
+        result = allocate_layers_proportionally(
+            total_layers=10,
+            memory_fractions=[0.46, 0.33, 0.21],
+            max_layers=[4, 4, 4],
+        )
+        assert sum(result) == 10
+        assert all(
+            layers <= ceiling
+            for layers, ceiling in zip(result, [4, 4, 4], strict=True)
+        )
+        assert result == [4, 4, 2]
+
+    def test_ceiling_below_proportional_share_clamps(self):
+        # Node 0's proportional floor (5) exceeds its ceiling (3): clamp, and the
+        # displaced layers flow to nodes that can actually hold them.
+        result = allocate_layers_proportionally(
+            total_layers=10,
+            memory_fractions=[0.5, 0.3, 0.2],
+            max_layers=[3, 5, 5],
+        )
+        assert sum(result) == 10
+        assert result[0] <= 3
+
+    def test_max_layers_length_mismatch_raises(self):
+        with pytest.raises(ValueError, match="max_layers has 2 entries"):
+            allocate_layers_proportionally(
+                total_layers=10,
+                memory_fractions=[0.5, 0.3, 0.2],
+                max_layers=[5, 5],
+            )
+
+    def test_max_layers_sum_below_total_raises_fragmentation_error(self):
+        with pytest.raises(ValueError, match="insufficient memory.*fragmented"):
+            allocate_layers_proportionally(
+                total_layers=60,
+                memory_fractions=[0.3, 0.3, 0.4],
+                max_layers=[12, 14, 30],
+            )
+
+    def test_max_layers_ignored_when_absent(self):
+        # Without ceilings the legacy largest-remainder behavior is unchanged.
+        result = allocate_layers_proportionally(
+            total_layers=60, memory_fractions=[0.45, 0.35, 0.20]
+        )
+        assert result == [27, 21, 12]
+        assert sum(result) == 60
+
 
 def test_get_shard_assignments_insufficient_memory_raises():
     """Test that ValueError is raised when a node has insufficient memory for its layers."""

@@ -47,6 +47,7 @@ def get_smallest_cycles(
 def allocate_layers_proportionally(
     total_layers: int,
     memory_fractions: list[float],
+    max_layers: list[int] | None = None,
 ) -> list[int]:
     n = len(memory_fractions)
     if n == 0:
@@ -57,12 +58,38 @@ def allocate_layers_proportionally(
             "(need at least 1 layer per node)"
         )
 
-    # Largest remainder: floor each, then distribute remainder by fractional part
+    if max_layers is None:
+        max_layers = [total_layers] * n
+    elif len(max_layers) != n:
+        raise ValueError(
+            f"max_layers has {len(max_layers)} entries but there are {n} nodes"
+        )
+    elif sum(max_layers) < total_layers:
+        # No valid split exists: awarding remainder layers to nodes that cannot
+        # hold them would only move the failure into the per-node memory check.
+        raise ValueError(
+            f"Cannot distribute {total_layers} layers: insufficient memory — "
+            f"nodes can hold at most {sum(max_layers)} layers combined "
+            "(memory is fragmented across the cluster)"
+        )
+
+    # Largest remainder: floor each, then distribute remainder by fractional part.
+    # A remainder layer is only awarded to a node that still has room below its
+    # per-node ceiling (max_layers), so rounding can never push a node past the
+    # memory it actually has (#2624).
     raw = [f * total_layers for f in memory_fractions]
-    result = [int(r) for r in raw]
-    by_remainder = sorted(range(n), key=lambda i: raw[i] - result[i], reverse=True)
-    for i in range(total_layers - sum(result)):
-        result[by_remainder[i]] += 1
+    result = [min(int(r), max_layers[i]) for i, r in enumerate(raw)]
+    while sum(result) < total_layers:
+        eligible = [i for i in range(n) if result[i] < max_layers[i]]
+        if not eligible:
+            raise ValueError(
+                f"Cannot distribute {total_layers} layers: insufficient memory — "
+                f"nodes can hold at most {sum(max_layers)} layers combined "
+                "(memory is fragmented across the cluster)"
+            )
+        # Award the next layer to the node furthest below its proportional share.
+        i = max(eligible, key=lambda i: raw[i] - result[i])
+        result[i] += 1
 
     # Ensure minimum 1 per node by taking from the largest
     for i in range(n):
@@ -99,15 +126,30 @@ def _allocate_and_validate_layers(
     total_memory: Memory,
     model_card: ModelCard,
 ) -> list[int]:
+    total_storage = model_card.resident_size
+    total_layers = model_card.n_layers
+    available_bytes = [
+        node_memory[node_id].ram_available.in_bytes for node_id in node_ids
+    ]
+
+    # Per-node ceiling: the most layers this node's available memory can hold.
+    # Passing it to the allocator keeps remainder rounding (#2624) from handing
+    # an extra layer to a node that cannot fit it on heterogeneous clusters.
+    max_layers = [
+        (available * total_layers) // total_storage.in_bytes
+        if total_storage.in_bytes > 0
+        else total_layers
+        for available in available_bytes
+    ]
+
     layer_allocations = allocate_layers_proportionally(
-        total_layers=model_card.n_layers,
+        total_layers=total_layers,
         memory_fractions=[
             node_memory[node_id].ram_available / total_memory for node_id in node_ids
         ],
+        max_layers=max_layers,
     )
 
-    total_storage = model_card.resident_size
-    total_layers = model_card.n_layers
     for i, node_id in enumerate(node_ids):
         node_layers = layer_allocations[i]
         required_memory = (total_storage * node_layers) // total_layers
