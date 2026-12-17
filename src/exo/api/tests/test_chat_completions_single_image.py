@@ -11,11 +11,8 @@ AssertionError, failing the whole request.
 
 import asyncio
 
-import pytest
-
 from exo.api.adapters.chat_completions import chat_request_to_text_generation
 from exo.api.types import (
-    ChatCompletionMessage,
     ChatCompletionMessageImageUrl,
     ChatCompletionMessageText,
     ChatCompletionRequest,
