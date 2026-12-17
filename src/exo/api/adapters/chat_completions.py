@@ -127,8 +127,11 @@ async def chat_request_to_text_generation(
             # Normalize content for model_dump
             if has_images:
                 multimodal_content: list[dict[str, Any]] = []
-                assert isinstance(msg.content, list)
-                for part in msg.content:
+                # content may be a single part (e.g. one image_url object) rather
+                # than a list of parts; normalize so both forms build the same
+                # multimodal template message (exo-explore/exo#2643).
+                content_parts = msg.content if isinstance(msg.content, list) else [msg.content]
+                for part in content_parts:
                     if isinstance(part, ChatCompletionMessageText):
                         multimodal_content.append({"type": "text", "text": part.text})
                     else:
