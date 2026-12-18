@@ -5308,7 +5308,7 @@
     "exo.shared.models.model_cards:ModelCard._validate_backends": "87c07e18f7f7",
     "exo.shared.models.model_cards:ModelCard._validate_tasks": "fc33c3b44d5f",
     "exo.shared.types.common:Host.check_port": "4db15c33a779",
-    "exo.shared.types.multiaddr:Multiaddr.validate_format": "011b71833cf5",
+    "exo.shared.types.multiaddr:Multiaddr.validate_format": "7b67355e7f89",
     "exo.shared.types.state:State._deserialize_topology": "c9f3d40bf65b",
     "exo.shared.types.state:State._encode_topology": "76ab97afa6ac",
     "exo.shared.types.text_generation:ChatTemplateValue.<locals>.<lambda>": "f8b5b40c1afa",
