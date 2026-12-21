@@ -1,7 +1,7 @@
 import json
 from collections.abc import Generator
 
-from exo.shared.types.api import FinishReason
+from exo.api.types import FinishReason
 from exo.shared.types.worker.runner_response import GenerationResponse, ToolCallResponse
 from exo.worker.engines.mlx.models.kimi_k31.parser import (
     parse_kimi_k31,
@@ -18,6 +18,7 @@ def _stream(
             token=idx,
             is_thinking=is_thinking,
             finish_reason=finish_reason,
+            usage=None,
         )
 
 
